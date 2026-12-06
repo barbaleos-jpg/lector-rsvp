@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lector RSVP</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1f5f8b">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#f5f7fa;--panel:#ffffff;--text:#1d2630;--muted:#6b7785;--accent:#c0392b;--line:#d9dee5;--btn:#1f5f8b;--fs:42px}
+@media (prefers-color-scheme:dark){:root{--bg:#12161c;--panel:#1b2129;--text:#e8edf3;--muted:#8d99a8;--accent:#ff6b5b;--line:#2c3540;--btn:#4a9fd8}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+main{max-width:860px;margin:0 auto;padding:20px}
+h1{font-size:1.3rem;margin:0 0 14px}
+h2{font-size:1rem;margin:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.stage{height:180px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden;touch-action:pan-y;user-select:none}
+.word{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;font-size:var(--fs);font-family:Georgia,"Times New Roman",serif;white-space:pre}
+.left{text-align:right}
+.right{text-align:left}
+.pivot{color:var(--accent);font-weight:700}
+.guide{position:absolute;left:50%;width:2px;background:var(--accent);opacity:.5}
+.guide.top{top:14px;height:22px}
+.guide.bot{bottom:14px;height:22px}
+.progress{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:12px}
+.progress div{height:100%;width:0;background:var(--btn)}
+.meta{display:flex;justify-content:space-between;color:var(--muted);font-size:.85rem;margin-top:8px;flex-wrap:wrap;gap:8px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+button{background:var(--btn);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:.95rem;cursor:pointer}
+button.sec{background:transparent;color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:default}
+label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+input[type=range]{width:160px}
+input[type=text],input[type=search]{flex:1;min-width:140px;border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;background:var(--bg);color:var(--text)}
+select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px}
+textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;background:var(--bg);color:var(--text);resize:vertical}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.hint,.status{color:var(--muted);font-size:.8rem;margin-top:12px}
+.recap{color:var(--muted);font-size:.9rem;margin-top:10px;min-height:1.3em;line-height:1.4}
+.cp{margin-top:12px;border:1px solid var(--accent);border-radius:10px;padding:12px}
+.cp[hidden]{display:none}
+.rate{background:transparent;color:var(--text);border:1px solid var(--btn)}
+.chList{margin-top:12px;max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.chRow{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.chRow:last-child{border-bottom:0}
+.chRow.on{background:var(--bg)}
+.chRow button.ch{flex:1;text-align:left;border-radius:0;background:transparent;color:var(--text);padding:10px 12px}
+.chRow.on button.ch{font-weight:700;color:var(--btn)}
+.chRow > button.sec{border:0;border-left:1px solid var(--line);border-radius:0;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+@media (max-width:600px){
+  :root{--fs:30px}
+  main{padding:12px}
+  .stage{height:130px}
+  button{padding:12px 14px}
+  input[type=range]{width:120px}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Lector RSVP</h1>
+
+<section class="panel">
+  <div class="stage" id="stage">
+    <div class="guide top"></div>
+    <div class="word"><span class="left" id="l"></span><span class="pivot" id="p"></span><span class="right" id="r"></span></div>
+    <div class="guide bot"></div>
+  </div>
+  <div class="cp" id="cp" hidden>
+    <strong>Checkpoint de comprensión</strong>
+    <div class="recap" id="recap"></div>
+    <div class="row" style="margin-top:10px">
+      <span class="hint" style="margin:0">¿Qué tanto recuerdas?</span>
+      <button class="rate" data-r="1">1 · Nada</button>
+      <button class="rate" data-r="2">2 · Parcial</button>
+      <button class="rate" data-r="3">3 · Claro</button>
+    </div>
+  </div>
+  <div class="recap" id="ctx"></div>
+  <div class="progress"><div id="bar"></div></div>
+  <div class="meta"><span id="count">0 / 0</span><span id="ppm"></span><span id="eta"></span></div>
+  <div class="controls">
+    <button class="sec" id="prev" title="Palabra anterior (←)">⏮</button>
+    <button id="play">▶ Reproducir</button>
+    <button class="sec" id="next" title="Palabra siguiente (→)">⏭</button>
+    <button class="sec" id="restart" title="Reiniciar">↺</button>
+    <button class="sec" id="finish" title="Guardar y terminar sesión">Terminar sesión</button>
+  </div>
+  <div class="controls">
+    <label>Velocidad <input type="range" id="wpm" min="100" max="1000" step="10" value="300"> <span id="wpmVal">300</span> ppm</label>
+    <label>Tamaño <input type="range" id="fs" min="20" max="80" step="2" value="42"></label>
+  </div>
+  <div class="controls">
+    <label><input type="checkbox" id="comp"> Modo comprensión</label>
+    <label>Checkpoint cada <select id="cpEvery"><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option></select> párrafos</label>
+  </div>
+  <div class="hint">Atajos: Espacio = reproducir/pausa · ← → = palabra · [ ] = capítulo anterior/siguiente · ↑ ↓ = velocidad ±25 ppm · 1 2 3 = calificar checkpoint. En el celular: toca la palabra para reproducir y desliza para moverte.</div>
+</section>
+
+<section class="panel">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <h2>Capítulos</h2>
+    <span class="hint" id="chCount" style="margin:0"></span>
+  </div>
+  <div class="row">
+    <button class="sec" id="chPrev">⟨ Capítulo anterior</button>
+    <button class="sec" id="chNext">Capítulo siguiente ⟩</button>
+  </div>
+  <div class="chList" id="chList"></div>
+  <div class="row" style="margin-top:12px">
+    <input type="text" id="chTitle" placeholder="Nombre de una marca (opcional)">
+    <button class="sec" id="addMark">Marcar aquí</button>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <input type="search" id="q" placeholder="Buscar una palabra…">
+    <button class="sec" id="find">Buscar siguiente</button>
+  </div>
+  <div class="hint">Si la detección automática no encuentra un capítulo, ve a esa palabra y toca “Marcar aquí”. Las marcas se guardan para cada texto.</div>
+</section>
+
+<section class="panel">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <strong>Texto</strong>
+    <div class="row">
+      <input type="file" id="file" accept=".pdf,.txt,text/plain,application/pdf">
+      <button class="sec" id="load">Cargar texto</button>
+    </div>
+  </div>
+  <textarea id="src" placeholder="Pega aquí tu texto o carga un PDF / TXT..."></textarea>
+  <div class="status" id="status"></div>
+</section>
+
+<section class="panel">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <h2>Mediciones</h2>
+    <button class="sec" id="clear">Borrar historial</button>
+  </div>
+  <table>
+    <thead><tr><th>Fecha</th><th>Texto</th><th>Palabras</th><th>ppm efectivas</th><th>Comprensión</th></tr></thead>
+    <tbody id="tbl"></tbody>
+  </table>
+  <div class="hint">ppm efectivas = palabras avanzadas ÷ minutos activos. Comprensión = promedio de checkpoints (1–3) convertido a %.</div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const DEFAULT = "La lectura RSVP presenta una palabra a la vez en el mismo punto fijo. Así se reducen los movimientos oculares y el tiempo de búsqueda visual.\n\nCapítulo 2\n\nPega tu propio texto o carga un PDF. Si el archivo trae capítulos, aparecerán en la lista para saltar entre ellos.";
+
+let W = [];                 // [{t, p}]
+let PARA_STARTS = [];       // índice de palabra donde empieza cada párrafo
+let idx = 0, timer = null, playing = false, cpOpen = false;
+let paraCount = 0, readCount = 0, activeMs = 0, startedAt = 0, ratings = [];
+let title = 'Texto de ejemplo', docKey = '', AUTO = [], MANUAL = [];
+
+// ---------- Utilidades ----------
+function orp(w) { const n = w.length; return n <= 1 ? 0 : n <= 5 ? 1 : n <= 9 ? 2 : n <= 13 ? 3 : 4; }
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function loadJSON(key, def) { try { return JSON.parse(localStorage.getItem(key)) ?? def; } catch (e) { return def; } }
+function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+function status(msg) { $('status').textContent = msg; }
+
+function delay(t) {
+  let m = 1;
+  if (/[.!?…]["»)”']?$/.test(t)) m = 2.2;
+  else if (/[,;:]["»)”']?$/.test(t)) m = 1.6;
+  if (t.length > 9) m *= 1.2;
+  return 60000 / Number($('wpm').value) * m;
+}
+
+function fmt(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(s / 60), r = s % 60;
+  return m ? `${m} min ${r} s` : `${r} s`;
+}
+
+function ppmNow() {
+  const ms = activeMs + (playing ? performance.now() - startedAt : 0);
+  const min = ms / 60000;
+  return min > 0.05 ? Math.round(readCount / min) : 0;
+}
+
+// ---------- Núcleo de lectura ----------
+function show(i) {
+  if (!W.length) {
+    $('l').textContent = ''; $('p').textContent = ''; $('r').textContent = '';
+    $('count').textContent = '0 / 0'; $('bar').style.width = '0%'; $('eta').textContent = ''; $('ppm').textContent = '';
+    return;
+  }
+  const t = W[i].t, k = orp(t);
+  $('l').textContent = t.slice(0, k);
+  $('p').textContent = t.charAt(k);
+  $('r').textContent = t.slice(k + 1);
+  $('count').textContent = `${i + 1} / ${W.length}`;
+  $('bar').style.width = ((i + 1) / W.length * 100) + '%';
+  $('eta').textContent = `Restante ≈ ${fmt((W.length - i - 1) * 60000 / Number($('wpm').value))}`;
+  $('ppm').textContent = `Efectivas ≈ ${ppmNow()} ppm`;
+  if (docKey) try { localStorage.setItem('rsvp3-pos-' + docKey, String(i)); } catch (e) {}
+}
+
+function recap() {
+  return W.slice(Math.max(0, idx - 24), idx + 1).map(x => x.t).join(' ');
+}
+
+function stopTimer() {
+  clearTimeout(timer);
+  if (playing) activeMs += performance.now() - startedAt;
+  playing = false;
+  $('play').textContent = '▶ Reproducir';
+}
+
+function play() {
+  if (!W.length || playing || cpOpen) return;
+  playing = true;
+  startedAt = performance.now();
+  $('play').textContent = '⏸ Pausa';
+  $('ctx').textContent = '';
+  step();
+}
+
+function step() {
+  show(idx);
+  const w = W[idx];
+  let d = delay(w.t);
+  if ($('comp').checked && w.p) {
+    paraCount++;
+    if (paraCount % Number($('cpEvery').value) === 0) return checkpoint();
+    d *= 3;
+  }
+  timer = setTimeout(advance, d);
+}
+
+function advance() {
+  if (idx < W.length - 1) { idx++; readCount++; step(); }
+  else finish();
+}
+
+function checkpoint() {
+  stopTimer();
+  cpOpen = true;
+  $('recap').textContent = recap();
+  $('cp').hidden = false;
+}
+
+function rate(n) {
+  if (!cpOpen) return;
+  ratings.push(n);
+  cpOpen = false;
+  $('cp').hidden = true;
+  if (idx >= W.length - 1) return finish();
+  idx++; readCount++;
+  play();
+}
+
+function pause() {
+  stopTimer();
+  show(idx);
+  $('ctx').textContent = $('comp').checked ? 'Contexto: ' + recap() : '';
+}
+
+function togglePlay() { playing ? pause() : (cpOpen ? null : play()); }
+
+function jumpTo(i) {
+  stopTimer();
+  if (cpOpen) { cpOpen = false; $('cp').hidden = true; }
+  if (!W.length) return;
+  idx = Math.min(W.length - 1, Math.max(0, i));
+  show(idx);
+  $('ctx').textContent = $('comp').checked ? 'Contexto: ' + recap() : '';
+  renderChapters();
+}
+
+function move(d) { jumpTo(idx + d); }
+
+function finish() {
+  stopTimer();
+  cpOpen = false; $('cp').hidden = true;
+  if (readCount > 0) saveSession();
+  idx = 0; readCount = 0; activeMs = 0; paraCount = 0; ratings = [];
+  show(0);
+  $('ctx').textContent = '';
+  renderChapters();
+}
+
+// ---------- Capítulos ----------
+const CH_RE = /^(cap[ií]tulo|chapter|parte|libro|secci[oó]n)\s+([0-9]+|[ivxlcdm]+|[a-záéíóúñ]+)\b/i;
+const ROMAN_RE = /^[IVXLCDM]{1,6}\.?$/;
+
+function detectChapters(paras) {
+  const out = [];
+  paras.forEach((p, pi) => {
+    const s = p.trim();
+    if (s.length <= 80 && (CH_RE.test(s) || ROMAN_RE.test(s))) out.push({ t: s, i: PARA_STARTS[pi] });
+  });
+  return out;
+}
+
+function allChapters() {
+  const map = new Map();
+  AUTO.forEach(c => map.set(c.i, c));
+  MANUAL.forEach(c => map.set(c.i, { ...c, manual: true }));
+  return [...map.values()].sort((a, b) => a.i - b.i);
+}
+
+function currentChapter() {
+  let k = -1;
+  allChapters().forEach((c, j) => { if (c.i <= idx) k = j; });
+  return k;
+}
+
+function renderChapters() {
+  const list = $('chList');
+  list.textContent = '';
+  const chs = allChapters();
+  const cur = currentChapter();
+  $('chCount').textContent = chs.length ? `${chs.length} capítulos / marcas` : 'Sin capítulos detectados';
+  chs.forEach((c, k) => {
+    const row = document.createElement('div');
+    row.className = 'chRow' + (k === cur ? ' on' : '');
+    const b = document.createElement('button');
+    b.className = 'sec ch';
+    b.textContent = `${c.t} · ${Math.round(c.i / Math.max(1, W.length) * 100)} %`;
+    b.onclick = () => jumpTo(c.i);
+    row.appendChild(b);
+    if (c.manual) {
+      const x = document.createElement('button');
+      x.className = 'sec';
+      x.textContent = '×';
+      x.title = 'Quitar marca';
+      x.onclick = () => { MANUAL = MANUAL.filter(m => m.i !== c.i); saveJSON('rsvp3-ch-' + docKey, MANUAL); renderChapters(); };
+      row.appendChild(x);
+    }
+    list.appendChild(row);
+  });
+}
+
+function chapterStep(dir) {
+  const chs = allChapters();
+  if (!chs.length) return status('No hay capítulos detectados. Usa “Marcar aquí”.');
+  const cur = currentChapter();
+  if (dir > 0) {
+    if (cur + 1 < chs.length) jumpTo(chs[cur + 1].i);
+    else status('Ya estás en el último capítulo.');
+  } else {
+    const c = chs[cur];
+    if (c && idx - c.i > 3) jumpTo(c.i);          // a mitad de capítulo: volver al inicio
+    else if (cur - 1 >= 0) jumpTo(chs[cur - 1].i);
+    else jumpTo(0);
+  }
+}
+
+function findNext() {
+  const q = norm($('q').value.trim());
+  if (!q || !W.length) return;
+  for (let k = 1; k <= W.length; k++) {
+    const j = (idx + k) % W.length;
+    if (norm(W[j].t).includes(q)) { jumpTo(j); status(`Encontrado en la palabra ${j + 1}.`); return; }
+  }
+  status('No encontrado.');
+}
+
+function addMark() {
+  if (!W.length) return;
+  const name = $('chTitle').value.trim() || `Sección ${idx + 1}`;
+  MANUAL = MANUAL.filter(m => m.i !== idx);
+  MANUAL.push({ t: name.slice(0, 80), i: idx });
+  saveJSON('rsvp3-ch-' + docKey, MANUAL);
+  $('chTitle').value = '';
+  renderChapters();
+  status('Marca agregada.');
+}
+
+// ---------- Mediciones ----------
+function saveSession() {
+  const min = activeMs / 60000;
+  const s = {
+    f: new Date().toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }),
+    t: title,
+    p: readCount,
+    ppm: min > 0.05 ? Math.round(readCount / min) : 0,
+    c: ratings.length ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length / 3 * 100) : null
+  };
+  const all = loadJSON('rsvp2-sessions', []);
+  all.push(s);
+  saveJSON('rsvp2-sessions', all.slice(-30));
+  renderTable();
+}
+
+function renderTable() {
+  const tb = $('tbl');
+  tb.textContent = '';
+  const rows = loadJSON('rsvp2-sessions', []).slice(-10).reverse();
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5; td.textContent = 'Sin sesiones todavía.'; td.style.color = 'var(--muted)';
+    tr.appendChild(td); tb.appendChild(tr); return;
+  }
+  for (const s of rows) {
+    const tr = document.createElement('tr');
+    [s.f, s.t, s.p, s.ppm, s.c === null ? '—' : s.c + ' %'].forEach(v => {
+      const td = document.createElement('td');
+      td.textContent = v; // textContent: el título viene de un archivo del usuario
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+}
+
+// ---------- Carga de texto ----------
+function tokenize(paras) {
+  const out = [];
+  PARA_STARTS = [];
+  for (const para of paras) {
+    const ws = para.split(/\s+/).filter(Boolean);
+    PARA_STARTS.push(out.length);
+    ws.forEach((t, i) => out.push({ t, p: i === ws.length - 1 }));
+  }
+  return out;
+}
+
+function loadParas(paras, name, outline) {
+  stopTimer();
+  cpOpen = false; $('cp').hidden = true;
+  title = name;
+  W = tokenize(paras);
+  docKey = name + '|' + W.length;
+  // Índice del PDF (si existe) se convierte a palabras; si no, se detecta por texto.
+  AUTO = outline && outline.length
+    ? outline.map(o => ({ t: o.t, i: PARA_STARTS[o.p] ?? 0 }))
+    : detectChapters(paras);
+  MANUAL = loadJSON('rsvp3-ch-' + docKey, []);
+  paraCount = 0; ratings = []; readCount = 0; activeMs = 0;
+  let pos = 0;
+  try { pos = parseInt(localStorage.getItem('rsvp3-pos-' + docKey), 10) || 0; } catch (e) {}
+  idx = Math.min(pos, Math.max(0, W.length - 1));
+  show(idx);
+  renderChapters();
+  $('ctx').textContent = '';
+  status(`${W.length} palabras · ${paras.length} párrafos · ${allChapters().length} capítulos/marcas`);
+  try {
+    localStorage.setItem('rsvp2-text', $('src').value);
+    localStorage.setItem('rsvp2-title', title);
+    localStorage.setItem('rsvp3-outline', JSON.stringify(outline || null));
+  } catch (e) {}
+}
+
+function fromText(text) {
+  return text.split(/\n\s*\n/).map(s => s.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
+}
+
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = PDFJS;
+    s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; res(); };
+    s.onerror = () => rej(new Error('No se pudo cargar pdf.js (¿sin conexión?)'));
+    document.head.appendChild(s);
+  });
+}
+
+// Índice interno del PDF: devuelve [{t, p}] donde p es el número de párrafo.
+async function outlineFromPdf(doc, pageParaStart) {
+  const res = [];
+  let out;
+  try { out = await doc.getOutline(); } catch (e) { return res; }
+  if (!out) return res;
+  const walk = async items => {
+    for (const it of items) {
+      try {
+        const dest = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
+        if (dest) {
+          const pi = await doc.getPageIndex(dest[0]);
+          if (pageParaStart[pi] !== undefined) res.push({ t: String(it.title).slice(0, 80), p: pageParaStart[pi] });
+        }
+      } catch (e) {}
+      if (it.items && it.items.length) await walk(it.items);
+    }
+  };
+  await walk(out);
+  return res;
+}
+
+async function fromPdf(file) {
+  await loadPdfJs();
+  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const paras = [];
+  const pageParaStart = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    status(`Leyendo página ${n} de ${doc.numPages}…`);
+    pageParaStart[n - 1] = paras.length;
+    const tc = await (await doc.getPage(n)).getTextContent();
+    const lines = [];
+    let cur = '', lastY = null, lastEnd = null;
+    for (const it of tc.items) {
+      if (!('str' in it)) continue;
+      const y = it.transform[5], x = it.transform[4];
+      if (lastY !== null && Math.abs(y - lastY) > 2) { lines.push(cur); cur = ''; lastEnd = null; }
+      if (cur && lastEnd !== null && x - lastEnd > 1 && !/\s$/.test(cur)) cur += ' ';
+      cur += it.str;
+      lastEnd = x + (it.width || 0);
+      lastY = y;
+    }
+    if (cur) lines.push(cur);
+
+    const maxLen = Math.max(1, ...lines.map(l => l.trim().length));
+    let buf = '';
+    for (const ln of lines) {
+      const s = ln.trim();
+      if (!s) continue;
+      buf = buf.endsWith('-') ? buf.slice(0, -1) + s : (buf ? buf + ' ' : '') + s;
+      if (s.length < 0.6 * maxLen) { paras.push(buf); buf = ''; }
+    }
+    if (buf) paras.push(buf);
+  }
+  const outline = await outlineFromPdf(doc, pageParaStart);
+  return { paras, outline };
+}
+
+$('load').onclick = () => {
+  const paras = fromText($('src').value);
+  if (paras.length) loadParas(paras, 'Texto pegado', null);
+  else status('No hay texto para cargar.');
+};
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+      const { paras, outline } = await fromPdf(f);
+      if (!paras.length) return status('El PDF no tiene texto extraíble (¿es escaneado?).');
+      $('src').value = paras.join('\n\n');
+      loadParas(paras, f.name, outline);
+    } else {
+      const text = await f.text();
+      $('src').value = text;
+      loadParas(fromText(text), f.name, null);
+    }
+  } catch (err) {
+    status('Error: ' + err.message);
+  }
+};
+
+// ---------- Controles ----------
+$('play').onclick = togglePlay;
+$('prev').onclick = () => move(-1);
+$('next').onclick = () => move(1);
+$('restart').onclick = () => { stopTimer(); cpOpen = false; $('cp').hidden = true; idx = 0; readCount = 0; activeMs = 0; paraCount = 0; ratings = []; show(0); $('ctx').textContent = ''; renderChapters(); };
+$('finish').onclick = finish;
+$('stage').onclick = e => { if (!e.target.closest('button')) togglePlay(); };
+$('wpm').oninput = () => { $('wpmVal').textContent = $('wpm').value; show(idx); };
+$('fs').oninput = () => document.documentElement.style.setProperty('--fs', $('fs').value + 'px');
+$('comp').onchange = () => { if (!$('comp').checked) { cpOpen = false; $('cp').hidden = true; } };
+$('chPrev').onclick = () => chapterStep(-1);
+$('chNext').onclick = () => chapterStep(1);
+$('addMark').onclick = addMark;
+$('find').onclick = findNext;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') findNext(); });
+$('chTitle').addEventListener('keydown', e => { if (e.key === 'Enter') addMark(); });
+document.querySelectorAll('.rate').forEach(b => b.onclick = () => rate(Number(b.dataset.r)));
+$('clear').onclick = () => { try { localStorage.removeItem('rsvp2-sessions'); } catch (e) {} renderTable(); };
+
+// Deslizar en celular
+let tx = null;
+$('stage').addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
+$('stage').addEventListener('touchend', e => {
+  if (tx === null) return;
+  const dx = e.changedTouches[0].clientX - tx;
+  tx = null;
+  if (Math.abs(dx) > 50) { e.preventDefault(); move(dx < 0 ? 1 : -1); }
+});
+
+document.addEventListener('keydown', e => {
+  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(e.target.tagName)) return;
+  if (cpOpen && ['1', '2', '3'].includes(e.key)) return rate(Number(e.key));
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'ArrowRight') move(1);
+  else if (e.key === 'ArrowLeft') move(-1);
+  else if (e.key === '[') chapterStep(-1);
+  else if (e.key === ']') chapterStep(1);
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    const w = $('wpm');
+    w.value = Math.min(1000, Math.max(100, Number(w.value) + (e.key === 'ArrowUp' ? 25 : -25)));
+    $('wpmVal').textContent = w.value;
+    show(idx);
+  }
+});
+
+// ---------- Inicio ----------
+renderTable();
+let startText = DEFAULT, startTitle = 'Texto de ejemplo', startOutline = null;
+try {
+  startText = localStorage.getItem('rsvp2-text') || DEFAULT;
+  startTitle = localStorage.getItem('rsvp2-title') || 'Texto de ejemplo';
+  startOutline = loadJSON('rsvp3-outline', null);
+} catch (e) {}
+$('src').value = startText;
+loadParas(fromText(startText), startTitle, startOutline);
+</script>
+</body>
+</html>
